@@ -21,20 +21,61 @@ from core.services.offboarding import (
     action_clearance_item,
     approve_fnf_settlement,
     calculate_fnf_settlement,
+    finalize_fnf_and_deactivate_employee,
     generate_exit_clearance_items,
     review_exit_request,
     submit_resignation,
 )
 
 
-def _can_manage_offboarding(user):
-    """Checks if user has HR, administrative, or managerial privileges to review exit requests."""
+def _is_hr_or_admin_offboarding(user):
+    """Checks if user has HR or administrative authority over org-wide offboarding."""
     return (
         user.is_superuser
         or user.is_staff
-        or user.has_perm(roles.VIEW_EMPLOYEE)
         or user.has_perm(roles.CHANGE_EMPLOYEE)
+        or user.has_perm(roles.ADD_EMPLOYEE)
+        or user.has_perm(roles.DEACTIVATE_EMPLOYEE)
+    )
+
+
+def _can_manage_offboarding(user):
+    """Checks if user has HR, administrative, or managerial privileges to review exit requests."""
+    return (
+        _is_hr_or_admin_offboarding(user)
         or (hasattr(user, "employee_profile") and user.employee_profile.direct_reports.exists())
+    )
+
+
+def _can_manage_clearance(user):
+    """Checks if user belongs to HR, Admin, or Finance/Payroll to clear exit checklist gates."""
+    return (
+        _is_hr_or_admin_offboarding(user)
+        or user.has_perm(roles.VIEW_EMPLOYEE_PAY)
+        or user.has_perm(roles.GENERATE_PAYROLL)
+    )
+
+
+def _can_manage_settlements(user):
+    """Checks if user has Payroll, Finance, HR Admin, or Superuser privileges to view F&F settlements."""
+    return (
+        user.is_superuser
+        or user.is_staff
+        or user.has_perm(roles.VIEW_EMPLOYEE_PAY)
+        or user.has_perm(roles.GENERATE_PAYROLL)
+        or user.has_perm(roles.CHANGE_EMPLOYEE_PAY)
+        or user.has_perm(roles.DEACTIVATE_EMPLOYEE)
+    )
+
+
+def _can_mutate_settlements(user):
+    """Checks if user can recalculate, approve, or sign off F&F settlements."""
+    return (
+        user.is_superuser
+        or user.is_staff
+        or user.has_perm(roles.GENERATE_PAYROLL)
+        or user.has_perm(roles.CHANGE_EMPLOYEE_PAY)
+        or user.has_perm(roles.DEACTIVATE_EMPLOYEE)
     )
 
 
@@ -154,12 +195,7 @@ def exit_requests_list(request):
     )
 
     # Restrict non-HR/Admins to their own direct reports
-    is_hr_or_admin = (
-        request.user.is_superuser
-        or request.user.is_staff
-        or request.user.has_perm(roles.VIEW_EMPLOYEE)
-        or request.user.has_perm(roles.CHANGE_EMPLOYEE)
-    )
+    is_hr_or_admin = _is_hr_or_admin_offboarding(request.user)
     if not is_hr_or_admin:
         emp = getattr(request.user, "employee_profile", None)
         if emp:
@@ -216,20 +252,22 @@ def exit_request_detail(request, pk):
     if not _can_manage_offboarding(request.user):
         raise PermissionDenied("You do not have permission to view exit requests.")
 
-    exit_req = get_object_or_404(
-        scope_queryset(
-            ExitRequest.objects.select_related(
-                "employee",
-                "employee__department",
-                "employee__position",
-                "employee__manager",
-                "reviewed_by",
-                "organization",
-            ),
-            request.user
+    qs = scope_queryset(
+        ExitRequest.objects.select_related(
+            "employee",
+            "employee__department",
+            "employee__position",
+            "employee__manager",
+            "reviewed_by",
+            "organization",
         ),
-        pk=pk
+        request.user
     )
+    if not _is_hr_or_admin_offboarding(request.user):
+        emp = getattr(request.user, "employee_profile", None)
+        qs = qs.filter(employee__manager=emp) if emp else qs.none()
+
+    exit_req = get_object_or_404(qs, pk=pk)
 
     form = ExitRequestReviewForm(exit_request=exit_req)
 
@@ -255,10 +293,12 @@ def exit_request_review(request, pk):
     if request.method != "POST":
         return redirect("offboarding_request_detail", pk=pk)
 
-    exit_req = get_object_or_404(
-        scope_queryset(ExitRequest.objects.all(), request.user),
-        pk=pk
-    )
+    qs = scope_queryset(ExitRequest.objects.all(), request.user)
+    if not _is_hr_or_admin_offboarding(request.user):
+        emp = getattr(request.user, "employee_profile", None)
+        qs = qs.filter(employee__manager=emp) if emp else qs.none()
+
+    exit_req = get_object_or_404(qs, pk=pk)
 
     form = ExitRequestReviewForm(request.POST, exit_request=exit_req)
     if form.is_valid():
@@ -296,7 +336,7 @@ def exit_clearance_console(request):
     Multi-departmental exit clearance tracking console (IT, Finance, HR, Facilities).
     Shows departing employees with gating status, progress bars, and one-click actions.
     """
-    if not _can_manage_offboarding(request.user):
+    if not _can_manage_clearance(request.user):
         raise PermissionDenied("You do not have permission to access the exit clearance console.")
 
     current_role = request.GET.get("role", "all").strip().upper()
@@ -402,12 +442,14 @@ def exit_clearance_console(request):
     page_obj = paginator.get_page(page_number)
 
     roles_list = [
-        ("all", "All Departments"),
+        ("ALL", "All Departments"),
         (ExitClearanceItem.ROLE_IT, "IT Department"),
         (ExitClearanceItem.ROLE_FINANCE, "Finance & Accounts"),
         (ExitClearanceItem.ROLE_HR, "Human Resources"),
         (ExitClearanceItem.ROLE_FACILITIES, "Admin & Facilities"),
     ]
+
+    pending_clearance_count = max(0, total_employees - completed_clearance_count)
 
     return render(
         request,
@@ -416,6 +458,7 @@ def exit_clearance_console(request):
             "page_obj": page_obj,
             "total_employees": total_employees,
             "completed_clearance_count": completed_clearance_count,
+            "pending_clearance_count": pending_clearance_count,
             "blocked_items_count": blocked_items_count,
             "total_items_count": total_items_count,
             "cleared_items_count": cleared_items_count,
@@ -435,7 +478,7 @@ def exit_clearance_action(request, pk):
     """
     POST action to clear, block, reopen, or annotate an exit clearance item.
     """
-    if not _can_manage_offboarding(request.user):
+    if not _can_manage_clearance(request.user):
         raise PermissionDenied("You do not have permission to action exit clearance items.")
 
     if request.method != "POST":
@@ -471,7 +514,7 @@ def exit_settlement_detail(request, pk):
     Displays itemized payable earnings, deductible recoveries, statutory breakdown,
     and adjustments form.
     """
-    if not _can_manage_offboarding(request.user):
+    if not _can_manage_settlements(request.user):
         raise PermissionDenied("You do not have permission to view exit settlements.")
 
     exit_req = get_object_or_404(
@@ -513,7 +556,7 @@ def exit_settlement_action(request, pk):
     """
     POST action endpoint to recalculate settlement with custom overrides or finalize approval.
     """
-    if not _can_manage_offboarding(request.user):
+    if not _can_mutate_settlements(request.user):
         raise PermissionDenied("You do not have permission to manage exit settlements.")
 
     if request.method != "POST":
@@ -529,21 +572,105 @@ def exit_settlement_action(request, pk):
     if action == "approve":
         if hasattr(exit_req, "settlement") and exit_req.settlement is not None:
             remarks = request.POST.get("remarks", "")
-            approve_fnf_settlement(exit_req.settlement.pk, user=request.user, remarks=remarks)
-            messages.success(request, f"Full & Final Settlement for {exit_req.employee.name} approved successfully.")
+            try:
+                approve_fnf_settlement(exit_req.settlement.pk, user=request.user, remarks=remarks)
+                messages.success(request, f"Full & Final Settlement for {exit_req.employee.name} approved successfully.")
+            except ValidationError as e:
+                messages.error(request, str(e))
         else:
             messages.error(request, "Cannot approve settlement before calculation.")
+    elif action == "sign_off":
+        if hasattr(exit_req, "settlement") and exit_req.settlement is not None:
+            sign_off_notes = request.POST.get("sign_off_notes", "").strip()
+            try:
+                finalize_fnf_and_deactivate_employee(exit_req.settlement.pk, user=request.user, sign_off_notes=sign_off_notes)
+                messages.success(
+                    request,
+                    f"Official F&F sign-off completed for {exit_req.employee.name}. "
+                    "Settlement locked, employee status set to Resigned, and user login deactivated."
+                )
+            except ValidationError as e:
+                messages.error(request, str(e))
+        else:
+            messages.error(request, "Cannot sign off settlement before it is calculated.")
     else:
         # Recalculate with form overrides
         form = ExitSettlementAdjustmentForm(request.POST)
         if form.is_valid():
             overrides = form.cleaned_data
-            calculate_fnf_settlement(exit_req, user=request.user, overrides=overrides)
-            messages.success(request, "Settlement recalculated and updated successfully.")
+            try:
+                calculate_fnf_settlement(exit_req, user=request.user, overrides=overrides)
+                messages.success(request, "Settlement recalculated and updated successfully.")
+            except ValidationError as e:
+                messages.error(request, str(e))
         else:
             messages.error(request, "Failed to recalculate settlement. Check the provided values.")
 
     return redirect("offboarding_settlement_detail", pk=pk)
+
+
+@login_required
+def exit_settlement_statement(request, pk):
+    """
+    Printable / PDF-ready official Full & Final (F&F) Settlement Statement sheet.
+    Contains complete employee credentials, tenure, itemized earnings & deductions,
+    net payable/recoverable balance in bold words & figures, and dual signatory blocks.
+    """
+    if not _can_manage_settlements(request.user):
+        raise PermissionDenied("You do not have permission to view settlement statements.")
+
+    exit_req = get_object_or_404(
+        scope_queryset(
+            ExitRequest.objects.select_related(
+                "employee",
+                "employee__department",
+                "employee__position",
+                "organization",
+            ).prefetch_related(
+                "clearance_items",
+                "clearance_items__cleared_by",
+            ),
+            request.user
+        ),
+        pk=pk
+    )
+
+    if not hasattr(exit_req, "settlement") or exit_req.settlement is None:
+        messages.warning(request, "Generating draft settlement statement.")
+        settlement = calculate_fnf_settlement(exit_req, user=request.user)
+    else:
+        settlement = exit_req.settlement
+
+    statement_number = settlement.ensure_statement_number()
+
+    employee = exit_req.employee
+    try:
+        statutory_profile = employee.statutory_profile
+    except Exception:
+        statutory_profile = None
+
+    try:
+        bank_account = employee.bank_account
+    except Exception:
+        bank_account = None
+
+    today = timezone.localdate()
+
+    return render(
+        request,
+        "offboarding/statement.html",
+        {
+            "exit_req": exit_req,
+            "settlement": settlement,
+            "employee": employee,
+            "statutory_profile": statutory_profile,
+            "bank_account": bank_account,
+            "statement_number": statement_number,
+            "today": today,
+            "title": f"F&F Statement - {statement_number}",
+        }
+    )
+
 
 
 @login_required
@@ -552,7 +679,7 @@ def exit_settlements_list(request):
     Dashboard of all employee Full & Final settlements.
     Shows net balance breakdown, payment status, and filtering by settlement state.
     """
-    if not _can_manage_offboarding(request.user):
+    if not _can_manage_settlements(request.user):
         raise PermissionDenied("You do not have permission to view the settlements dashboard.")
 
     status_filter = request.GET.get("status", "all").strip().upper()
