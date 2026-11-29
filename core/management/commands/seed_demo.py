@@ -90,11 +90,13 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS("[OK] 10 Employees and logins created (password: emp123)"))
 
         # Seed Organization Statutory Config and Employee Statutory Profiles + Bank Accounts
-        from apps.organizations.models import OrganizationMembership
-        from core.models import default_organization
-        from core.models_statutory import OrganizationStatutoryConfig, EmployeeStatutoryProfile
-        from core.models_banking import EmployeeBankAccount
+        from django.apps import apps as django_apps
 
+        from core.models import default_organization
+        from core.models_banking import EmployeeBankAccount
+        from core.models_statutory import EmployeeStatutoryProfile, OrganizationStatutoryConfig
+
+        OrganizationMembership = django_apps.get_model("organizations", "OrganizationMembership")
         default_org = default_organization()
         for staff_user in User.objects.filter(username__in=["admin", "hr.officer", "payroll.officer"]):
             OrganizationMembership.objects.get_or_create(
