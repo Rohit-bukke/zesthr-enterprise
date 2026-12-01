@@ -23,6 +23,7 @@ if os.environ.get("VERCEL"):
         else:
             try:
                 call_command("migrate", interactive=False)
+                call_command("bootstrap_admin")
                 print("Ran migrations on /tmp/db.sqlite3")
             except Exception as e:
                 print(f"Migration error: {e}")

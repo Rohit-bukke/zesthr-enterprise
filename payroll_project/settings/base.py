@@ -45,6 +45,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "core.middleware.JWTAuthCookieMiddleware",
     "allauth.account.middleware.AccountMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -97,6 +98,16 @@ SESSION_IDLE_MINUTES = int(env("DJANGO_SESSION_IDLE_MINUTES", "60"))
 SESSION_COOKIE_AGE = SESSION_IDLE_MINUTES * 60
 SESSION_SAVE_EVERY_REQUEST = True
 SESSION_EXPIRE_AT_BROWSER_CLOSE = False
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+
+# --- JWT (stateless API Bearer auth & HttpOnly web fallback cookies) ---------
+JWT_ACCESS_MINUTES = max(1, int(env("DJANGO_JWT_ACCESS_MINUTES", "15")))
+JWT_REFRESH_DAYS = max(1, int(env("DJANGO_JWT_REFRESH_DAYS", "7")))
+
+if env("VERCEL") and not env("DATABASE_URL", "").strip():
+    # Serverless /tmp SQLite is ephemeral per container; signed cookies preserve sessions across instances.
+    SESSION_ENGINE = "django.contrib.sessions.backends.signed_cookies"
 
 # --- Attendance corrections: how far back an employee may ask for a fix ----
 CORRECTION_WINDOW_DAYS = int(env("DJANGO_CORRECTION_WINDOW_DAYS", "30"))
@@ -167,7 +178,10 @@ LOGGING = {
 
 # Every API list is bounded; session authentication retains CSRF protection.
 REST_FRAMEWORK = {
-    "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework.authentication.SessionAuthentication"],
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "core.api.authentication.JWTAuthentication",
+        "rest_framework.authentication.SessionAuthentication",
+    ],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 50,

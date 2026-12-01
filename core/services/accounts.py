@@ -11,6 +11,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import F
 from django.utils import timezone
 
 from ..models import AccountSecurity, SecurityEvent
@@ -68,6 +69,25 @@ def is_password_reset_blocked(identifier, ip):
     return requests.count() >= settings.PASSWORD_RESET_MAX_REQUESTS
 
 
+# --- token versioning (stateless JWT & multi-device revocation) -----------------------
+def token_version(user):
+    if not getattr(user, "pk", None):
+        return 1
+    sec, _ = AccountSecurity.objects.get_or_create(user=user)
+    return sec.token_version
+
+
+@transaction.atomic
+def revoke_tokens(user):
+    """Increment token_version so all existing JWTs and tracked sessions become invalid."""
+    if not getattr(user, "pk", None):
+        return 1
+    sec, _ = AccountSecurity.objects.get_or_create(user=user)
+    AccountSecurity.objects.filter(pk=sec.pk).update(token_version=F("token_version") + 1)
+    sec.refresh_from_db(fields=["token_version"])
+    return sec.token_version
+
+
 # --- password state -------------------------------------------------------------------
 def must_change_password(user):
     return AccountSecurity.objects.filter(user=user, must_change_password=True).exists()
@@ -86,7 +106,8 @@ def mark_password_changed(user):
     sec, _ = AccountSecurity.objects.get_or_create(user=user)
     sec.must_change_password = False
     sec.password_changed_at = timezone.now()
-    sec.save(update_fields=["must_change_password", "password_changed_at"])
+    sec.token_version = sec.token_version + 1
+    sec.save(update_fields=["must_change_password", "password_changed_at", "token_version"])
 
 
 # --- activation -----------------------------------------------------------------------
@@ -96,6 +117,8 @@ def set_account_active(user, active, *, by=None):
         return user
     user.is_active = active
     user.save(update_fields=["is_active"])
+    if not active:
+        revoke_tokens(user)
     record_event(SecurityEvent.ACCOUNT_ACTIVATED if active else SecurityEvent.ACCOUNT_DEACTIVATED,
                  user=user, detail=f"by {by}" if by else "")
     return user

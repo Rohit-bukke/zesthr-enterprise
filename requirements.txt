@@ -9,6 +9,7 @@ requests>=2.32,<3.0
 gunicorn>=22.0
 django_filter>=26.2
 djangorestframework>=3.18.3
+PyJWT>=2.9.0
 pypdf>=6.21.2,<7
 
 django-storages[s3]>=1.14.6,<2

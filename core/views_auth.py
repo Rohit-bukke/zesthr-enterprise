@@ -6,6 +6,7 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.debug import sensitive_post_parameters
 from django.contrib import messages
 from django.contrib.auth import views as auth
+from django.contrib.auth.decorators import login_required
 from django.urls import reverse_lazy
 from django.views.generic.edit import FormView
 from django.shortcuts import redirect, render
@@ -13,7 +14,7 @@ from django.shortcuts import redirect, render
 from .forms_auth import PublicSignupForm
 from . import roles
 from .models import SecurityEvent
-from .services import accounts, neon_auth
+from .services import accounts, jwt_auth, neon_auth
 
 
 class LoginView(auth.LoginView):
@@ -51,6 +52,8 @@ class LoginView(auth.LoginView):
                 accept_invitation(token, self.request.user)
             except ValidationError:
                 messages.warning(self.request, 'Your invitation could not be accepted. Ask HR for a new invitation.')
+        self.request.session["_hros_tv"] = accounts.token_version(self.request.user)
+        jwt_auth.set_jwt_cookies(response, self.request.user, request=self.request)
         return response
 
     def get_default_redirect_url(self):
@@ -104,6 +107,8 @@ class PasswordChangeView(auth.PasswordChangeView):
         else:
             response = super().form_valid(form)  # also keeps THIS session signed in
         accounts.mark_password_changed(self.request.user)
+        self.request.session["_hros_tv"] = accounts.token_version(self.request.user)
+        jwt_auth.set_jwt_cookies(response, self.request.user, request=self.request)
         accounts.record_event(SecurityEvent.PASSWORD_CHANGED, request=self.request, user=self.request.user)
         messages.success(self.request, "Your password has been changed. Other devices were signed out.")
         return response
@@ -203,6 +208,7 @@ class SignupView(FormView):
 
         return super().form_valid(form)
     
+@login_required
 def account_pending(request):
     """Show the authorization message to accounts not linked to an employee."""
     user = request.user
@@ -269,7 +275,11 @@ class LogoutView(auth.LogoutView):
                 neon_auth.call('sign-out', cookie=cookie, payload={})
             except neon_auth.NeonAuthError:
                 pass  # Local sign-out must still succeed during a provider outage.
-        return super().post(request, *args, **kwargs)
+        if request.user.is_authenticated and request.POST.get("revoke_all") == "1":
+            accounts.revoke_tokens(request.user)
+        response = super().post(request, *args, **kwargs)
+        jwt_auth.clear_jwt_cookies(response)
+        return response
 
 
 @sensitive_post_parameters('password', 'password1', 'password2')
