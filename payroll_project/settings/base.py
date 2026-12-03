@@ -40,10 +40,12 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "core.middleware.JWTAuthCookieMiddleware",
     "allauth.account.middleware.AccountMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -85,8 +87,9 @@ TIME_ZONE = env("DJANGO_TIME_ZONE", "Asia/Kolkata")
 USE_I18N = True
 USE_TZ = True
 
-STATIC_URL = "static/"
+STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"  # target of `collectstatic` (production)
+STATICFILES_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
@@ -95,6 +98,16 @@ SESSION_IDLE_MINUTES = int(env("DJANGO_SESSION_IDLE_MINUTES", "60"))
 SESSION_COOKIE_AGE = SESSION_IDLE_MINUTES * 60
 SESSION_SAVE_EVERY_REQUEST = True
 SESSION_EXPIRE_AT_BROWSER_CLOSE = False
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+
+# --- JWT (stateless API Bearer auth & HttpOnly web fallback cookies) ---------
+JWT_ACCESS_MINUTES = max(1, int(env("DJANGO_JWT_ACCESS_MINUTES", "15")))
+JWT_REFRESH_DAYS = max(1, int(env("DJANGO_JWT_REFRESH_DAYS", "7")))
+
+if env("VERCEL") and not env("DATABASE_URL", "").strip():
+    # Serverless /tmp SQLite is ephemeral per container; signed cookies preserve sessions across instances.
+    SESSION_ENGINE = "django.contrib.sessions.backends.signed_cookies"
 
 # --- Attendance corrections: how far back an employee may ask for a fix ----
 CORRECTION_WINDOW_DAYS = int(env("DJANGO_CORRECTION_WINDOW_DAYS", "30"))
@@ -165,7 +178,10 @@ LOGGING = {
 
 # Every API list is bounded; session authentication retains CSRF protection.
 REST_FRAMEWORK = {
-    "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework.authentication.SessionAuthentication"],
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "core.api.authentication.JWTAuthentication",
+        "rest_framework.authentication.SessionAuthentication",
+    ],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 50,
@@ -175,7 +191,7 @@ DOCUMENT_UPLOADS_ENABLED = env_bool("DJANGO_DOCUMENT_UPLOADS_ENABLED", True)
 PRIVATE_DOCUMENT_ROOT = env("DJANGO_PRIVATE_DOCUMENT_ROOT", "").strip() or str(BASE_DIR / "private_documents")
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
-    "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedStaticFilesStorage"},
     "private_documents": private_document_storage(BASE_DIR),
 }
 

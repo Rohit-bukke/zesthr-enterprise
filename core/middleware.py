@@ -1,9 +1,64 @@
 from django.conf import settings
 from django.contrib import messages
+from django.contrib.auth import logout
 from django.shortcuts import redirect
 from django.urls import reverse
 
-from .services import accounts
+from .services import accounts, jwt_auth
+
+
+class JWTAuthCookieMiddleware:
+    """Authenticate web requests from HttpOnly signed JWT cookies when stateless or session-less,
+    and invalidate browser sessions whose token_version was revoked."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        refreshed_tokens = None
+        clear_cookies = False
+
+        if request.user.is_authenticated:
+            session_tv = request.session.get("_hros_tv")
+            if session_tv is not None and int(session_tv) != accounts.token_version(request.user):
+                logout(request)
+                clear_cookies = True
+        else:
+            access_cookie = request.COOKIES.get(jwt_auth.ACCESS_COOKIE_NAME)
+            refresh_cookie = request.COOKIES.get(jwt_auth.REFRESH_COOKIE_NAME)
+            if access_cookie:
+                try:
+                    user, _ = jwt_auth.verify_token(
+                        access_cookie,
+                        expected_type="access",
+                        allow_pending_password_change=True,
+                    )
+                    request.user = user
+                    request._cached_user = user
+                except jwt_auth.JWTAuthError as exc:
+                    if exc.code == "token_expired" and refresh_cookie:
+                        try:
+                            user, refreshed_tokens = jwt_auth.refresh_token_pair(refresh_cookie)
+                            request.user = user
+                            request._cached_user = user
+                        except jwt_auth.JWTAuthError:
+                            clear_cookies = True
+                    else:
+                        clear_cookies = True
+            elif refresh_cookie:
+                try:
+                    user, refreshed_tokens = jwt_auth.refresh_token_pair(refresh_cookie)
+                    request.user = user
+                    request._cached_user = user
+                except jwt_auth.JWTAuthError:
+                    clear_cookies = True
+
+        response = self.get_response(request)
+        if clear_cookies:
+            jwt_auth.clear_jwt_cookies(response)
+        elif refreshed_tokens is not None:
+            jwt_auth.set_jwt_cookies(response, request.user, request=request, tokens=refreshed_tokens)
+        return response
 
 
 class ForcePasswordChangeMiddleware:

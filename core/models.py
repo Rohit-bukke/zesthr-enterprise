@@ -557,6 +557,7 @@ class AccountSecurity(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="security")
     must_change_password = models.BooleanField(default=False)
     password_changed_at = models.DateTimeField(null=True, blank=True)
+    token_version = models.PositiveIntegerField(default=1)
 
     class Meta:
         db_table = "account_security"
