@@ -275,8 +275,9 @@ class LogoutView(auth.LogoutView):
                 neon_auth.call('sign-out', cookie=cookie, payload={})
             except neon_auth.NeonAuthError:
                 pass  # Local sign-out must still succeed during a provider outage.
-        if request.user.is_authenticated and request.POST.get("revoke_all") == "1":
-            accounts.revoke_tokens(request.user)
+        user = getattr(request, "user", None)
+        if user is not None and user.is_authenticated and request.POST.get("revoke_all") == "1":
+            accounts.revoke_tokens(user)
         response = super().post(request, *args, **kwargs)
         jwt_auth.clear_jwt_cookies(response)
         return response
