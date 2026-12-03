@@ -20,7 +20,7 @@ h2{font-size:1.1rem;margin:0 0 .75rem}
 .top form{margin:0}.spacer{flex:1}.clock,.who{color:var(--mut);font-size:.9rem}
 .icon{display:none;background:none;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:.3rem .6rem;cursor:pointer;font-size:1rem}
 #theme{display:inline-block}
-.page{padding:1.5rem;max-width:1200px}
+.page{padding:1.5rem 1.5rem 5.5rem;max-width:1200px}
 .head{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;margin-bottom:1.1rem}
 .actions{display:flex;gap:.5rem;flex-wrap:wrap}
 /* components */

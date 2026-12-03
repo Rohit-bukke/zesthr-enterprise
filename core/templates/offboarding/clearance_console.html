@@ -81,7 +81,7 @@
                         <a href="{% url 'offboarding_request_detail' row.exit_req.pk %}" style="text-decoration: none; color: inherit;">
                             {{ row.exit_req.employee.name }}
                         </a>
-                        <span class="muted" style="font-size: 0.9rem; font-weight: 400;">({{ row.exit_req.employee.email }})</span>
+                        {% if row.exit_req.employee.email %}<span class="muted" style="font-size: 0.9rem; font-weight: 400;">({{ row.exit_req.employee.email }})</span>{% endif %}
                     </h3>
                     <div class="muted" style="font-size: 0.85rem; margin-top: 0.25rem;">
                         <span><strong>Position:</strong> {{ row.exit_req.employee.position.title|default:"Team Member" }}</span>
