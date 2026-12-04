@@ -47,6 +47,7 @@ class Company(models.Model):
 
     class Meta:
         ordering = ["organization__name", "name"]
+        verbose_name_plural = "Companies"
         constraints = [models.UniqueConstraint(fields=["organization", "code"], name="org_company_code_unique")]
 
     def __str__(self):
@@ -63,6 +64,7 @@ class Branch(models.Model):
 
     class Meta:
         ordering = ["company__name", "name"]
+        verbose_name_plural = "Branches"
         constraints = [models.UniqueConstraint(fields=["company", "code"], name="company_branch_code_unique")]
 
     def __str__(self):
