@@ -6,11 +6,17 @@
     <h1>Salary Slip <small>{{ month_name }} {{ s.year }}</small></h1>
     <p class="muted">Monthly compensation statement and attendance breakdown.</p>
   </div>
+  {% if not download_mode %}
   <div class="actions">
     <a class="btn" href="{% url 'slip_download' s.pk %}">&#128190; Download Payslip</a>
     <button class="btn ghost" onclick="window.print()">&#128424; Print / Save as PDF</button>
+    {% if perms.core.view_payroll_report %}
     <a class="btn ghost" href="{% url 'payroll' %}?month={{ s.month }}&year={{ s.year }}">&larr; Back to Register</a>
+    {% else %}
+    <a class="btn ghost" href="{% url 'dashboard' %}">&larr; Back to Dashboard</a>
+    {% endif %}
   </div>
+  {% endif %}
 </div>
 <article class="slip">
   <header>
