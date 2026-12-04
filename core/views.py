@@ -821,10 +821,12 @@ def slip(request, pk):
         slips = slips.filter(emp=emp_profile)  # someone else's slip is a 404, not a hint it exists
     s = get_object_or_404(slips, pk=pk)
     counts = payroll_service.attendance_totals(s)
+    raw_currency = s.calculation_snapshot.get("currency", s.emp.organization.default_currency)
+    currency = "₹" if raw_currency == "INR" else raw_currency
     return render(request, "slip.html", {"s": s, "c": counts, "month_name": calendar.month_name[s.month],
                                          "basic": s.calculation_snapshot.get("basic", s.gross - s.overtime_pay),
                                          "components": s.calculation_snapshot.get("components", []),
-                                         "currency": s.calculation_snapshot.get("currency", s.emp.organization.default_currency),
+                                         "currency": currency,
                                          "overtime_text": schedules_service.minutes_text(s.overtime_minutes)})
 
 
@@ -1032,13 +1034,15 @@ def slip_download(request, pk):
         slips = slips.filter(emp=emp_profile)
     s = get_object_or_404(slips, pk=pk)
     counts = payroll_service.attendance_totals(s)
+    raw_currency = s.calculation_snapshot.get("currency", s.emp.organization.default_currency)
+    currency = "₹" if raw_currency == "INR" else raw_currency
     content = render_to_string("slip.html", {
         "s": s,
         "c": counts,
         "month_name": calendar.month_name[s.month],
         "basic": s.calculation_snapshot.get("basic", s.gross - s.overtime_pay),
         "components": s.calculation_snapshot.get("components", []),
-        "currency": s.calculation_snapshot.get("currency", s.emp.organization.default_currency),
+        "currency": currency,
         "overtime_text": schedules_service.minutes_text(s.overtime_minutes),
         "download_mode": True,
     }, request=request)
