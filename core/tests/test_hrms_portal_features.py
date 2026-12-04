@@ -194,3 +194,28 @@ class HRMSPortalFeaturesTests(TestCase):
         self.assertIn("attachment; filename=", resp["Content-Disposition"])
         self.assertContains(resp, "Alice Smith")
         self.assertContains(resp, "48000.00")
+
+    def test_payslip_back_link_respects_payroll_report_permission(self):
+        salary = Salary.objects.create(
+            emp=self.emp1,
+            month=date.today().month,
+            year=date.today().year,
+            gross=Decimal("50000.00"),
+            deduction=Decimal("2000.00"),
+            net=Decimal("48000.00"),
+            per_day_pay=Decimal("1666.67"),
+            absent_days=Decimal("0.00"),
+        )
+        url = reverse("slip", args=[salary.pk])
+
+        self.client.force_login(self.hr_user)
+        hr_resp = self.client.get(url)
+        self.assertEqual(hr_resp.status_code, 200)
+        self.assertContains(hr_resp, "Back to Register")
+        self.assertNotContains(hr_resp, "Back to Dashboard")
+
+        self.client.force_login(self.emp_user1)
+        emp_resp = self.client.get(url)
+        self.assertEqual(emp_resp.status_code, 200)
+        self.assertContains(emp_resp, "Back to Dashboard")
+        self.assertNotContains(emp_resp, "Back to Register")
