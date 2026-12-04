@@ -194,3 +194,33 @@ class HRMSPortalFeaturesTests(TestCase):
         self.assertIn("attachment; filename=", resp["Content-Disposition"])
         self.assertContains(resp, "Alice Smith")
         self.assertContains(resp, "48000.00")
+
+    def test_payslip_currency_matches_organization_and_formats_inr_symbol(self):
+        org = self.emp1.organization
+        org.default_currency = "INR"
+        org.save(update_fields=["default_currency"])
+
+        self.client.force_login(self.hr_user)
+        salary = Salary.objects.create(
+            emp=self.emp1,
+            month=date.today().month,
+            year=date.today().year,
+            gross=Decimal("50000.00"),
+            deduction=Decimal("2000.00"),
+            net=Decimal("48000.00"),
+            per_day_pay=Decimal("1666.67"),
+            absent_days=Decimal("0.00"),
+        )
+        for url in (reverse("slip", args=[salary.pk]), reverse("slip_download", args=[salary.pk])):
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200)
+            self.assertContains(resp, "₹ 48000.00")
+            self.assertNotContains(resp, "USD 48000.00")
+
+        org.default_currency = "USD"
+        org.save(update_fields=["default_currency"])
+        salary.calculation_snapshot = {"currency": "USD", "counts": {"present": 20, "half": 0, "leave": 0, "absent": 0}}
+        salary.save(update_fields=["calculation_snapshot"])
+        resp_usd = self.client.get(reverse("slip", args=[salary.pk]))
+        self.assertEqual(resp_usd.status_code, 200)
+        self.assertContains(resp_usd, "USD 48000.00")

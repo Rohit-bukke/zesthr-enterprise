@@ -96,6 +96,9 @@ class Command(BaseCommand):
         from core.models_banking import EmployeeBankAccount
 
         default_org = default_organization()
+        if default_org.default_currency != "INR":
+            default_org.default_currency = "INR"
+            default_org.save(update_fields=["default_currency"])
         for staff_user in User.objects.filter(username__in=["admin", "hr.officer", "payroll.officer"]):
             OrganizationMembership.objects.get_or_create(
                 user=staff_user,
