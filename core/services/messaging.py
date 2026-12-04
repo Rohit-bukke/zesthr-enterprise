@@ -78,7 +78,7 @@ def employee_for_bot(user):
     employee = scope_queryset(Employee.objects.select_related('organization', 'user'), user).filter(
         user=user, is_active=True, organization__is_active=True).first()
     if not employee:
-        raise PermissionDenied
+        raise PermissionDenied("WhatsApp connection requires an active linked employee profile in an active organization.")
     from core.services.accounts import must_change_password
     if must_change_password(user):
         raise PermissionDenied
