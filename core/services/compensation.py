@@ -131,8 +131,8 @@ def get_employee_total_rewards(employee: Employee) -> dict:
     """
     Computes a comprehensive Total Rewards / CTC statement for an employee.
     """
-    monthly_base = employee.basic_salary or Decimal("0.00")
-    annual_base = monthly_base * Decimal("12.00")
+    monthly_base = (employee.basic_salary or Decimal("0.00")).quantize(Decimal("0.01"))
+    annual_base = (monthly_base * Decimal("12")).quantize(Decimal("0.01"))
 
     # Active recurring components
     active_components = employee.payroll_components.select_related("component").filter(
@@ -142,8 +142,8 @@ def get_employee_total_rewards(employee: Employee) -> dict:
     monthly_allowances = sum(
         (c.amount for c in active_components if c.component.component_type == "EARNING"),
         Decimal("0.00")
-    )
-    annual_allowances = monthly_allowances * Decimal("12.00")
+    ).quantize(Decimal("0.01"))
+    annual_allowances = (monthly_allowances * Decimal("12")).quantize(Decimal("0.01"))
 
     # Employer statutory benefits
     from core.services.statutory import calculate_statutory_deductions
@@ -157,11 +157,11 @@ def get_employee_total_rewards(employee: Employee) -> dict:
         config=getattr(employee.organization, "statutory_config", None),
         profile=getattr(employee, "statutory_profile", None),
     )
-    monthly_employer_benefits = stat_res.total_employer_contributions
-    annual_employer_benefits = monthly_employer_benefits * Decimal("12.00")
+    monthly_employer_benefits = stat_res.total_employer_contributions.quantize(Decimal("0.01"))
+    annual_employer_benefits = (monthly_employer_benefits * Decimal("12")).quantize(Decimal("0.01"))
 
-    total_monthly_ctc = monthly_base + monthly_allowances + monthly_employer_benefits
-    total_annual_ctc = annual_base + annual_allowances + annual_employer_benefits
+    total_monthly_ctc = (monthly_base + monthly_allowances + monthly_employer_benefits).quantize(Decimal("0.01"))
+    total_annual_ctc = (annual_base + annual_allowances + annual_employer_benefits).quantize(Decimal("0.01"))
 
     # Check against compensation band if assigned
     band = None
