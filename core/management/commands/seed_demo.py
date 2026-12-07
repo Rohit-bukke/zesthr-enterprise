@@ -98,6 +98,9 @@ class Command(BaseCommand):
 
         OrganizationMembership = django_apps.get_model("organizations", "OrganizationMembership")
         default_org = default_organization()
+        if default_org.default_currency != "INR":
+            default_org.default_currency = "INR"
+            default_org.save(update_fields=["default_currency"])
         for staff_user in User.objects.filter(username__in=["admin", "hr.officer", "payroll.officer"]):
             OrganizationMembership.objects.get_or_create(
                 user=staff_user,
