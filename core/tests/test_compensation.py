@@ -124,3 +124,20 @@ class CompensationTests(TestCase):
         self.assertEqual(rewards["monthly_base"], Decimal("50000.00"))
         self.assertEqual(rewards["annual_base"], Decimal("600000.00"))
         self.assertGreater(rewards["total_annual_ctc"], Decimal("600000.00"))
+        for key in (
+            "annual_base",
+            "annual_allowances",
+            "annual_employer_benefits",
+            "total_annual_ctc",
+        ):
+            self.assertEqual(rewards[key].as_tuple().exponent, -2)
+
+    def test_my_rewards_view_renders_two_decimal_places(self):
+        from django.urls import reverse
+        from apps.organizations.models import OrganizationMembership
+        OrganizationMembership.objects.get_or_create(user=self.user, organization=self.org, defaults={"is_active": True})
+        self.client.force_login(self.user)
+        resp = self.client.get(reverse("my_compensation"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "₹600000.00")
+        self.assertNotContains(resp, ".0000")
