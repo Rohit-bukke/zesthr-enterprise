@@ -278,3 +278,24 @@ class FullPunchFlowTests(BaseTest):
         r = self.client.get(reverse("dashboard"))
         self.assertContains(r, "Recorded: %s" % rec.check_in.strftime("%H:%M"))
         self.assertContains(r, "Working")
+
+
+class UiPolishRegressionTests(BaseTest):
+    def test_no_duplicate_hros_suffix_in_titles(self):
+        self.login(self.alice_user)
+        for url_name in ("dashboard", "holidays", "leave_apply"):
+            resp = self.client.get(reverse(url_name))
+            self.assertEqual(resp.status_code, 200)
+            self.assertNotContains(resp, "| HROS | HROS")
+
+    def test_leave_balances_omits_empty_designation_parens(self):
+        Employee.objects.filter(pk=self.alice.pk).update(designation="")
+        self.login(self.hr_admin)
+        resp = self.client.get(reverse("leave_balances"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertNotContains(resp, f"{self.alice.name} ()")
+
+    def test_organization_admin_plural_names(self):
+        from apps.organizations.models import Branch, Company
+        self.assertEqual(Company._meta.verbose_name_plural, "Companies")
+        self.assertEqual(Branch._meta.verbose_name_plural, "Branches")

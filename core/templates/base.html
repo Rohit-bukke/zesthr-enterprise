@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Dashboard{% endblock %} | HROS</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{% static 'css/style.css' %}">
 <script>document.documentElement.dataset.theme = localStorage.getItem('theme') || 'light';</script>
 </head>
@@ -146,7 +146,7 @@
     <button class="icon" id="menu" aria-label="Toggle menu" aria-controls="side" aria-expanded="false">☰</button>
     <span class="clock" id="clock"></span>
     <span class="spacer"></span>
-    <a href="{% url 'whatsapp_link' %}">WhatsApp</a>
+    {% if user.employee_profile and user.employee_profile.is_active %}<a href="{% url 'whatsapp_link' %}">WhatsApp</a>{% endif %}
     <a href="{% url 'notifications' %}">Notifications{% if unread_notifications %} ({{ unread_notifications }}){% endif %}</a>
     <button class="icon" id="theme" aria-label="Switch light or dark theme">◐</button>
     <span class="who">

@@ -12,7 +12,7 @@
       <span>Employee:</span>
       <select name="emp" onchange="this.form.submit()" style="padding: .4rem .6rem; border-radius: 6px;">
         {% for e in all_employees %}
-        <option value="{{ e.pk }}" {% if e.pk == employee.pk %}selected{% endif %}>{{ e.name }} ({{ e.designation }})</option>
+        <option value="{{ e.pk }}" {% if e.pk == employee.pk %}selected{% endif %}>{{ e.name }}{% if e.designation %} ({{ e.designation }}){% endif %}</option>
         {% endfor %}
       </select>
     </label>

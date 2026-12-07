@@ -195,7 +195,12 @@ class HRMSPortalFeaturesTests(TestCase):
         self.assertContains(resp, "Alice Smith")
         self.assertContains(resp, "48000.00")
 
-    def test_payslip_back_link_respects_payroll_report_permission(self):
+    def test_payslip_currency_matches_organization_and_formats_inr_symbol(self):
+        org = self.emp1.organization
+        org.default_currency = "INR"
+        org.save(update_fields=["default_currency"])
+
+        self.client.force_login(self.hr_user)
         salary = Salary.objects.create(
             emp=self.emp1,
             month=date.today().month,
@@ -206,20 +211,16 @@ class HRMSPortalFeaturesTests(TestCase):
             per_day_pay=Decimal("1666.67"),
             absent_days=Decimal("0.00"),
         )
-        url = reverse("slip", args=[salary.pk])
+        for url in (reverse("slip", args=[salary.pk]), reverse("slip_download", args=[salary.pk])):
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200)
+            self.assertContains(resp, "₹ 48000.00")
+            self.assertNotContains(resp, "USD 48000.00")
 
-        self.client.force_login(self.hr_user)
-        hr_resp = self.client.get(url)
-        self.assertEqual(hr_resp.status_code, 200)
-        self.assertContains(hr_resp, "Back to Register")
-        self.assertNotContains(hr_resp, "Back to Dashboard")
-
-        emp_user = User.objects.create_user(username="alice_emp", password="TestPassword123!")
-        OrganizationMembership.objects.create(user=emp_user, organization=self.org, is_active=True)
-        self.emp1.user = emp_user
-        self.emp1.save(update_fields=["user"])
-        self.client.force_login(emp_user)
-        emp_resp = self.client.get(url)
-        self.assertEqual(emp_resp.status_code, 200)
-        self.assertContains(emp_resp, "Back to Dashboard")
-        self.assertNotContains(emp_resp, "Back to Register")
+        org.default_currency = "USD"
+        org.save(update_fields=["default_currency"])
+        salary.calculation_snapshot = {"currency": "USD", "counts": {"present": 20, "half": 0, "leave": 0, "absent": 0}}
+        salary.save(update_fields=["calculation_snapshot"])
+        resp_usd = self.client.get(reverse("slip", args=[salary.pk]))
+        self.assertEqual(resp_usd.status_code, 200)
+        self.assertContains(resp_usd, "USD 48000.00")

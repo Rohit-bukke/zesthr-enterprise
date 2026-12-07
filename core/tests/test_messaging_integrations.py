@@ -265,6 +265,30 @@ class WhatsAppTests(BaseTest):
         post.assert_not_called()
         self.assertTrue(WhatsAppOutbox.objects.filter(last_error='access_revoked').exists())
 
+    def test_whatsapp_nav_link_and_page_access(self):
+        # Staff without an employee profile should not see a broken header link to /whatsapp/
+        self.login(self.hr_admin)
+        dash = self.client.get(reverse('dashboard'))
+        self.assertEqual(dash.status_code, 200)
+        self.assertNotContains(dash, reverse('whatsapp_link'))
+        denied = self.client.get(reverse('whatsapp_link'))
+        self.assertEqual(denied.status_code, 403)
+        self.assertContains(denied, 'active linked employee profile', status_code=403)
+
+        # Active employees see the link and can open /whatsapp/
+        self.login(self.alice_user)
+        emp_dash = self.client.get(reverse('dashboard'))
+        self.assertEqual(emp_dash.status_code, 200)
+        self.assertContains(emp_dash, reverse('whatsapp_link'))
+        self.assertEqual(self.client.get(reverse('whatsapp_link')).status_code, 200)
+
+        # Deactivated employees do not see the header link and cannot open /whatsapp/
+        self.alice.employment_status = 'INACTIVE'
+        self.alice.save()
+        inactive_dash = self.client.get(reverse('dashboard'))
+        self.assertNotContains(inactive_dash, reverse('whatsapp_link'))
+        self.assertEqual(self.client.get(reverse('whatsapp_link')).status_code, 403)
+
 
 @override_settings(NEON_AUTH_BASE_URL='https://test.neonauth.example/neondb/auth', NEON_AUTH_APP_ORIGIN='https://app.example')
 class NeonAuthTests(TestCase):
